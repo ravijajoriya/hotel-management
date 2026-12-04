@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { CancelItemModal, type CancellableItem } from "@/components/cancel-item-modal";
 import { ReasonModal } from "@/components/reason-modal";
 import { Alert, Badge, Button, Card, EmptyState, ITEM_STATUS_TONE, type Tone } from "@/components/ui";
 import { useStaff } from "@/components/staff-context";
@@ -53,6 +54,7 @@ type Snapshot = { serverTime: string; requests: Request[]; recentRequests: Reque
 const REQUEST_STATUS_TONE: Record<string, Tone> = { open: "red", acknowledged: "amber", in_progress: "blue", resolved: "green", dismissed: "gray" };
 const REQUEST_STATUS_LABEL: Record<string, string> = { open: "Open", acknowledged: "Acknowledged", in_progress: "In progress", resolved: "Resolved", dismissed: "Dismissed" };
 const STALE_MINUTES = 3;
+const CANCELLABLE = ["queued", "accepted", "cooking", "ready", "rejected"];
 
 export default function FloorPage() {
   const staff = useStaff();
@@ -67,6 +69,7 @@ export default function FloorPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dismissing, setDismissing] = useState<Request | null>(null);
+  const [cancelling, setCancelling] = useState<{ item: CancellableItem; reason?: string; requestId?: string } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const sound = useArrivalSound(data?.requests.map((r) => r.id));
 
@@ -160,6 +163,20 @@ export default function FloorPage() {
                   {r.message && <p className="mt-2 text-sm italic text-stone-700">“{r.message}”</p>}
                   {r.assignedTo && <p className="mt-2 text-xs text-stone-500">Handled by {r.assignedToMe ? "you" : r.assignedTo}</p>}
                   <div className="mt-3 flex flex-wrap gap-2">
+                    {r.orderItem && CANCELLABLE.includes(r.orderItem.status) && (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() => setCancelling({ item: { ...r.orderItem!, name: r.orderItem!.name }, reason: r.message ?? "Guest asked to cancel", requestId: r.id })}
+                      >
+                        Cancel item
+                      </Button>
+                    )}
+                    {r.orderItem && !CANCELLABLE.includes(r.orderItem.status) && (
+                      <p className="w-full text-sm text-stone-600">
+                        {r.orderItem.status === "served" ? "Already served, so it can't be cancelled. Explain to the guest, then dismiss." : "Item already cancelled."}
+                      </p>
+                    )}
                     {r.status === "open" && (
                       <Button size="sm" onClick={() => actOnRequest(r, "acknowledge")} loading={busy === `req-${r.id}`}>
                         On my way
@@ -233,9 +250,14 @@ export default function FloorPage() {
                           <span>
                             {i.quantity} × {i.name} <span className="text-xs text-stone-500">#{i.orderNumber}</span>
                           </span>
-                          <Button size="sm" variant="secondary" onClick={() => setItemStatus(i, "queued")} loading={busy === `item-${i.id}`}>
-                            Guest will wait: send back to kitchen
-                          </Button>
+                          <div className="flex flex-wrap gap-2">
+                            <Button size="sm" variant="secondary" onClick={() => setItemStatus(i, "queued")} loading={busy === `item-${i.id}`}>
+                              Guest will wait: send back to kitchen
+                            </Button>
+                            <Button size="sm" variant="danger" onClick={() => setCancelling({ item: i, reason: "Unavailable: guest chose to cancel" })}>
+                              Cancel item
+                            </Button>
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -253,6 +275,14 @@ export default function FloorPage() {
                           #{o.orderNumber} · {formatTime(o.createdAt, staff.timezone)} · {ORDER_STATUS_LABEL[o.status]}
                         </p>
                         {o.guestNote && <p className="text-sm italic text-stone-600">“{o.guestNote}”</p>}
+                        {o.items.some((i) => i.status === "cancelled") && (
+                          <p className="text-xs text-stone-500">
+                            {o.items
+                              .filter((i) => i.status === "cancelled")
+                              .map((i) => `${i.name} cancelled: ${i.cancellationReason}`)
+                              .join(" · ")}
+                          </p>
+                        )}
                         <ul className="mt-1 divide-y divide-stone-100">
                           {o.items.map((i) => (
                             <li key={i.id} className="flex items-start justify-between gap-2 py-1.5 text-sm">
@@ -260,7 +290,14 @@ export default function FloorPage() {
                                 {i.quantity} × {i.name}
                                 {i.selectedOptions.length > 0 && <span className="text-stone-500"> · {i.selectedOptions.map((s) => s.value).join(", ")}</span>}
                               </span>
-                              <Badge tone={ITEM_STATUS_TONE[i.status] ?? "gray"}>{ITEM_STATUS_LABEL[i.status]}</Badge>
+                              <span className="flex items-center gap-2">
+                                <Badge tone={ITEM_STATUS_TONE[i.status] ?? "gray"}>{ITEM_STATUS_LABEL[i.status]}</Badge>
+                                {CANCELLABLE.includes(i.status) && (
+                                  <button className="rounded px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50" onClick={() => setCancelling({ item: i })}>
+                                    Cancel
+                                  </button>
+                                )}
+                              </span>
                             </li>
                           ))}
                         </ul>
@@ -304,6 +341,19 @@ export default function FloorPage() {
         )}
       </section>
 
+      {cancelling && (
+        <CancelItemModal
+          item={cancelling.item}
+          initialReason={cancelling.reason}
+          serviceRequestId={cancelling.requestId}
+          onClose={() => setCancelling(null)}
+          onDone={async () => {
+            setCancelling(null);
+            setNotice(null);
+            await refresh();
+          }}
+        />
+      )}
       {dismissing && (
         <ReasonModal
           title={`Dismiss request from Table ${dismissing.table.label}`}
