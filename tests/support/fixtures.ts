@@ -117,10 +117,11 @@ export function guestCookie(sessionId: string, qrTokenId: string) {
 /** Build a NextRequest to call a route handler directly. */
 export function request(
   path: string,
-  opts: { method?: string; body?: unknown; cookie?: string; ip?: string } = {},
+  opts: { method?: string; body?: unknown; cookie?: string; ip?: string; origin?: string } = {},
 ) {
-  const headers = new Headers({ "content-type": "application/json", "x-forwarded-for": opts.ip ?? "10.0.0.1" });
+  const headers = new Headers({ "content-type": "application/json", "x-forwarded-for": opts.ip ?? "10.0.0.1", host: "localhost:3000" });
   if (opts.cookie) headers.set("cookie", opts.cookie);
+  if (opts.origin) headers.set("origin", opts.origin);
   return new NextRequest(new URL(path, "http://localhost:3000"), {
     method: opts.method ?? (opts.body === undefined ? "GET" : "POST"),
     headers,

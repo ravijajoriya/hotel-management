@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { GUEST_COOKIE, openGuestSession, requireGuest, setGuestCookie } from "@/server/guest";
 import { clientIp, json, parseBody, route } from "@/server/http";
+import { AppError } from "@/server/errors";
+import { logWarn } from "@/server/log";
 import { rateLimit } from "@/server/rate-limit";
 
 const schema = z.object({ token: z.string().min(20).max(100) });
@@ -9,7 +11,11 @@ const schema = z.object({ token: z.string().min(20).max(100) });
 export const POST = route(async (req) => {
   rateLimit(`guest-session:${clientIp(req)}`, 30, 60_000);
   const { token } = await parseBody(req, schema);
-  const { sessionId, qrTokenId } = await openGuestSession(token, req.cookies.get(GUEST_COOKIE)?.value);
+  const { sessionId, qrTokenId } = await openGuestSession(token, req.cookies.get(GUEST_COOKIE)?.value).catch((err) => {
+    // Repeated invalid scans from one IP may be someone guessing tokens; the raw token is never logged.
+    if (err instanceof AppError && err.code === "QR_INVALID") logWarn("qr_invalid", { ip: clientIp(req) });
+    throw err;
+  });
   const res = json({ ok: true });
   setGuestCookie(res, sessionId, qrTokenId);
   return res;

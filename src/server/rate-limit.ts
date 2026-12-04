@@ -1,4 +1,5 @@
 import { AppError } from "./errors";
+import { logWarn } from "./log";
 
 /**
  * Fixed-window, in-memory rate limiter. Good enough for a single app instance; for
@@ -16,6 +17,8 @@ export function rateLimit(key: string, limit: number, windowMs: number) {
   }
   bucket.count += 1;
   if (bucket.count > limit) {
+    // Log once per window, so a flood doesn't flood the logs too. The key carries the client IP.
+    if (bucket.count === limit + 1) logWarn("rate_limited", { key, limit, windowMs });
     throw new AppError(429, "RATE_LIMITED", "Too many requests. Please wait a moment and try again.", {
       retryAfterSeconds: Math.ceil((bucket.resetAt - now) / 1000),
     });

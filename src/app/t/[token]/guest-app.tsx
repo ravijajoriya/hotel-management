@@ -161,7 +161,7 @@ function GuestMain({
               <span className="tabular-nums">{formatMoney(cart.previewTotal, currency)}</span>
             </button>
           )}
-          <div className="grid grid-cols-3 gap-2" role="tablist" aria-label="Sections">
+          <nav className="grid grid-cols-3 gap-2" aria-label="Sections">
             <TabButton active={tab === "menu"} onClick={() => setTab("menu")}>
               Menu
             </TabButton>
@@ -176,7 +176,7 @@ function GuestMain({
             <TabButton active={tab === "help"} onClick={() => setTab("help")}>
               Help
             </TabButton>
-          </div>
+          </nav>
         </div>
       </div>
 
@@ -222,8 +222,8 @@ function GuestMain({
 function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
-      role="tab"
-      aria-selected={active}
+      type="button"
+      aria-current={active ? "page" : undefined}
       onClick={onClick}
       className={`flex min-h-11 items-center justify-center rounded-xl text-sm font-semibold ${active ? "bg-brand-50 text-brand-700" : "text-stone-600 hover:bg-stone-100"}`}
     >
