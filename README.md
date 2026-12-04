@@ -54,7 +54,7 @@ Demo staff accounts (password `password123`, demo data only):
 prisma/              schema, migrations, seed
 src/server/          business rules (server only): auth, guest sessions, tables/QR, menu, settings,
                      ordering (quote + idempotent submit), money, derived order status,
-                     kitchen (item state machine, ticket queue)
+                     kitchen (item state machine, ticket queue), service requests + floor snapshot
 src/app/api/         route handlers: guest/*, auth/*, admin/*, staff/*, kitchen/*
 src/app/t/[token]    guest QR app
 src/app/(staff)/     staff screens, guarded by role: admin/*, floor, kitchen
@@ -87,6 +87,6 @@ tests/               integration tests (call route handlers directly against a t
 | 2. Menu: admin editor, guest menu | Done |
 | 3. Ordering: cart, submit, table session, order status | Done |
 | 4. Kitchen: live ticket queue | Done |
-| 5. Service requests | Next |
-| 6. Staff cancellation | |
+| 5. Service requests | Done |
+| 6. Staff cancellation | Next |
 | 7. Hardening | |
