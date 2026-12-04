@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState, type ComponentType } from "react";
 import { CancelItemModal, type CancellableItem } from "@/components/cancel-item-modal";
-import { Alert, Badge, Card, EmptyState, Input, ITEM_STATUS_TONE, Modal, Select, type Tone } from "@/components/ui";
+import { BoltIcon, CalendarIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, CoinsIcon, FilterIcon, OrdersIcon, SearchIcon, TableIcon, TagIcon, XCircleIcon } from "@/components/icons";
+import { Alert, Badge, Button, ITEM_STATUS_TONE, Modal, type Tone } from "@/components/ui";
 import { useStaff } from "@/components/staff-context";
 import { api } from "@/lib/api";
 import { formatMoney, formatTime, ITEM_STATUS_LABEL, ORDER_STATUS_LABEL } from "@/lib/format";
@@ -59,10 +60,53 @@ type OrderDetail = {
 const ORDER_TONE: Record<string, Tone> = { submitted: "gray", accepted: "blue", in_preparation: "amber", ready: "green", served: "purple", cancelled: "red" };
 const CANCELLABLE = ["queued", "accepted", "cooking", "ready", "rejected"];
 
+/** Status filter values understood by GET /api/admin/orders ("" = all). */
+const STATUS_OPTIONS = [
+  { value: "", label: "All statuses" },
+  { value: "active", label: "Active (not yet served)" },
+  { value: "submitted", label: "Submitted" },
+  { value: "accepted", label: "Accepted" },
+  { value: "in_preparation", label: "Preparing" },
+  { value: "ready", label: "Ready" },
+  { value: "served", label: "Served" },
+  { value: "cancelled", label: "Cancelled" },
+];
+const QUICK_FILTERS = [
+  { value: "", label: "All" },
+  { value: "active", label: "Active" },
+  { value: "served", label: "Served" },
+  { value: "cancelled", label: "Cancelled" },
+];
+
+const PILL: Record<Tone, string> = {
+  gray: "bg-stone-200/70 text-stone-800",
+  blue: "bg-sky-100 text-sky-800",
+  amber: "bg-amber-100 text-amber-900",
+  green: "bg-emerald-100 text-emerald-800",
+  purple: "bg-violet-100 text-violet-800",
+  red: "bg-red-100 text-red-800",
+};
+
+function StatusPill({ status }: { status: string }) {
+  return (
+    <span className={`inline-flex items-center whitespace-nowrap rounded-full px-3.5 py-1 text-[15px] font-medium ${PILL[ORDER_TONE[status] ?? "gray"]}`}>
+      {ORDER_STATUS_LABEL[status] ?? status}
+    </span>
+  );
+}
+
+/** Match an order against the search box: order number ("#3" or "3"), table label or status. */
+function matches(o: OrderRow, query: string) {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return [`#${o.orderNumber}`, o.tableLabel, ORDER_STATUS_LABEL[o.status] ?? o.status].join(" ").toLowerCase().includes(q);
+}
+
 export default function OrdersPage() {
   const staff = useStaff();
   const [day, setDay] = useState("");
   const [status, setStatus] = useState("");
+  const [search, setSearch] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const { data, error, refresh } = usePolling((signal) => {
     const qs = new URLSearchParams();
@@ -76,83 +120,89 @@ export default function OrdersPage() {
   }, [day, status, refresh]);
 
   const currency = data?.currencyCode ?? staff.currencyCode;
+  const visible = data?.orders.filter((o) => matches(o, search)) ?? [];
+  const s = data?.summary;
+  const metrics = [
+    { label: "Orders", value: s ? String(s.orders) : null, icon: OrdersIcon, tone: "primary" as const },
+    { label: "Still active", value: s ? String(s.activeOrders) : null, icon: BoltIcon, tone: "amber" as const },
+    { label: "Revenue", value: s ? formatMoney(s.revenue, currency) : null, icon: CoinsIcon, tone: "teal" as const },
+    { label: "Average order", value: s ? formatMoney(s.averageOrder, currency) : null, icon: TagIcon, tone: "orange" as const },
+    { label: "Cancelled items", value: s ? String(s.cancelledItems) : null, icon: XCircleIcon, tone: "red" as const },
+  ];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="space-y-7">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Orders</h1>
-          <p className="text-sm text-stone-500">Times and days are in the hotel&apos;s time zone ({staff.timezone}).</p>
+          <h1 className="font-display text-4xl font-semibold tracking-tight text-ink lg:text-5xl">Orders</h1>
+          <p className="mt-2 text-stone-600 lg:text-[17px]">Times and days are in the hotel&apos;s time zone ({staff.timezone}).</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <label className="text-sm">
-            <span className="sr-only">Day</span>
-            <Input type="date" value={day || data?.day || ""} onChange={(e) => setDay(e.target.value)} />
-          </label>
-          <label className="text-sm">
-            <span className="sr-only">Status</span>
-            <Select value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="">All statuses</option>
-              <option value="active">Active (not yet served)</option>
-              <option value="served">Served</option>
-              <option value="cancelled">Cancelled</option>
-            </Select>
-          </label>
+        <div className="grid w-full grid-cols-1 gap-3 sm:flex sm:w-auto">
+          <DayPicker value={day || data?.day || ""} onChange={setDay} />
+          <StatusSelect value={status} onChange={setStatus} />
         </div>
       </div>
 
       {error && <Alert>{error.message}</Alert>}
 
-      {data && (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-          <Stat label="Orders" value={String(data.summary.orders)} />
-          <Stat label="Still active" value={String(data.summary.activeOrders)} />
-          <Stat label="Revenue" value={formatMoney(data.summary.revenue, currency)} />
-          <Stat label="Average order" value={formatMoney(data.summary.averageOrder, currency)} />
-          <Stat label="Cancelled items" value={String(data.summary.cancelledItems)} />
+      <section aria-label="Day summary" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:gap-4 xl:grid-cols-5">
+        {metrics.map((m) => (
+          <Metric key={m.label} {...m} />
+        ))}
+      </section>
+
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:gap-6">
+        <label className="relative block w-full lg:max-w-[476px]">
+          <span className="sr-only">Search orders by number, table or status</span>
+          <SearchIcon size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-stone-700" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search orders…"
+            className="h-12 w-full rounded-xl border border-stone-300 bg-white/70 pl-12 pr-4 text-base outline-none placeholder:text-stone-500 focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+          />
+        </label>
+        <span className="hidden h-9 w-px bg-stone-400 lg:block" aria-hidden="true" />
+        <div role="group" aria-label="Quick status filter" className="flex flex-wrap gap-2.5">
+          {QUICK_FILTERS.map((f) => {
+            const active = status === f.value;
+            return (
+              <button
+                key={f.label}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setStatus(f.value)}
+                className={`h-11 rounded-full border px-5 text-[17px] transition-colors sm:px-6 ${
+                  active ? "border-forest-800 bg-forest-800 font-medium text-white shadow-sm" : "border-stone-300 bg-white/50 text-stone-700 hover:bg-white"
+                }`}
+              >
+                {f.label}
+              </button>
+            );
+          })}
         </div>
-      )}
+      </div>
+
+      <p className="sr-only" aria-live="polite">
+        {data ? `Showing ${visible.length} of ${data.orders.length} orders` : ""}
+      </p>
 
       {!data ? (
-        <p className="text-stone-500">Loading…</p>
+        <div className="rounded-2xl border border-sand bg-white/60 px-6 py-12 text-center text-stone-500">Loading orders…</div>
       ) : data.orders.length === 0 ? (
-        <EmptyState title="No orders for this day" />
+        <Empty title={status ? "No orders with this status on this day" : "No orders for this day"} />
+      ) : visible.length === 0 ? (
+        <Empty title={`No orders match “${search.trim()}”`}>
+          <Button variant="secondary" size="sm" onClick={() => setSearch("")}>
+            Clear search
+          </Button>
+        </Empty>
       ) : (
-        <Card className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-stone-200 text-stone-500">
-              <tr>
-                <th className="px-4 py-3 font-medium">Order</th>
-                <th className="px-4 py-3 font-medium">Time</th>
-                <th className="px-4 py-3 font-medium">Table</th>
-                <th className="px-4 py-3 font-medium">Items</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 text-right font-medium">Total</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-100">
-              {data.orders.map((o) => (
-                <tr key={o.id} className="cursor-pointer hover:bg-stone-50" onClick={() => setOpenId(o.id)}>
-                  <td className="px-4 py-3 font-semibold">
-                    <button className="hover:underline" onClick={() => setOpenId(o.id)}>
-                      #{o.orderNumber}
-                    </button>
-                  </td>
-                  <td className="px-4 py-3 tabular-nums">{formatTime(o.createdAt, staff.timezone)}</td>
-                  <td className="px-4 py-3">{o.tableLabel}</td>
-                  <td className="px-4 py-3">
-                    {o.itemCount}
-                    {o.cancelledCount > 0 && <span className="ml-2 text-xs text-red-700">{o.cancelledCount} cancelled</span>}
-                  </td>
-                  <td className="px-4 py-3">
-                    <Badge tone={ORDER_TONE[o.status]}>{ORDER_STATUS_LABEL[o.status]}</Badge>
-                  </td>
-                  <td className="px-4 py-3 text-right font-medium tabular-nums">{formatMoney(o.total, o.currencyCode)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
+        <>
+          <OrdersTable orders={visible} timezone={staff.timezone} onOpen={setOpenId} />
+          <OrderCards orders={visible} timezone={staff.timezone} onOpen={setOpenId} />
+        </>
       )}
 
       {openId && <OrderDetailModal id={openId} onClose={() => setOpenId(null)} onChanged={refresh} />}
@@ -160,12 +210,204 @@ export default function OrdersPage() {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+const control =
+  "h-12 w-full appearance-none rounded-xl border border-stone-300 bg-white/80 pl-12 pr-11 text-[17px] text-ink shadow-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100";
+
+function DayPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
-    <Card className="p-4">
-      <p className="text-xs font-medium uppercase tracking-wide text-stone-500">{label}</p>
-      <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p>
-    </Card>
+    <label className="relative block sm:w-[230px]">
+      <span className="sr-only">Day</span>
+      <CalendarIcon size={20} className="pointer-events-none absolute left-4 top-1/2 z-10 -translate-y-1/2 text-forest-900" />
+      <input type="date" required value={value} onChange={(e) => onChange(e.target.value)} className={`date-input ${control} tabular-nums`} />
+      <ChevronDownIcon size={18} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-forest-900" />
+    </label>
+  );
+}
+
+function StatusSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="relative block sm:w-[256px]">
+      <span className="sr-only">Status</span>
+      <FilterIcon size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-forest-900" />
+      <select value={value} onChange={(e) => onChange(e.target.value)} className={control}>
+        {STATUS_OPTIONS.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <ChevronDownIcon size={18} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-forest-900" />
+    </label>
+  );
+}
+
+const METRIC_TONES = {
+  primary: { card: "border-brand-500/45 bg-brand-50/70", tile: "bg-brand-100 text-brand-700" },
+  amber: { card: "border-sand bg-white/80", tile: "bg-amber-50 text-amber-600" },
+  teal: { card: "border-sand bg-white/80", tile: "bg-brand-50 text-brand-700" },
+  orange: { card: "border-sand bg-white/80", tile: "bg-orange-50 text-orange-600" },
+  red: { card: "border-red-100 bg-red-50/40", tile: "bg-red-50 text-red-600" },
+};
+
+/**
+ * One summary figure: icon + label on the first line, the value on its own line below, using the
+ * card's full width. Values never wrap or get cut off: the card is a size container and the font
+ * size is the available width divided by the number of characters (capped at the design size),
+ * so "₹1,197.00" and "₹12,34,567.00" both fit on one line.
+ */
+function Metric({ label, value, icon: Icon, tone }: { label: string; value: string | null; icon: ComponentType<{ size?: number }>; tone: keyof typeof METRIC_TONES }) {
+  const id = useId();
+  const t = METRIC_TONES[tone];
+  const chars = Math.max(value?.length ?? 1, 4);
+  return (
+    <div className={`@container rounded-2xl border px-4 py-3 shadow-[0_1px_3px_rgba(22,33,43,0.06)] lg:px-4.5 lg:py-3.5 ${t.card}`}>
+      <div className="flex min-h-9 items-center gap-2.5">
+        <span className={`flex h-9 w-9 flex-none items-center justify-center rounded-lg ${t.tile}`}>
+          <Icon size={20} />
+        </span>
+        <p id={id} className="min-w-0 text-[13px] font-medium uppercase leading-snug tracking-wide text-stone-600">
+          {label}
+        </p>
+      </div>
+      <p
+        aria-labelledby={id}
+        className="mt-2 whitespace-nowrap font-display font-bold leading-tight tabular-nums text-ink"
+        // ~0.62em per character covers digits, "₹" and separators in the serif stack, with margin.
+        style={{ fontSize: `clamp(0.875rem, calc(100cqi / ${(chars * 0.62).toFixed(2)}), 1.375rem)` }}
+      >
+        {value ?? <span className="text-stone-300">—</span>}
+      </p>
+    </div>
+  );
+}
+
+function Empty({ title, children }: { title: string; children?: React.ReactNode }) {
+  return (
+    <div className="rounded-2xl border border-dashed border-stone-300 bg-white/60 px-6 py-12 text-center">
+      <p className="font-medium text-stone-700">{title}</p>
+      {children && <div className="mt-3">{children}</div>}
+    </div>
+  );
+}
+
+function CancelledNote({ count }: { count: number }) {
+  return count > 0 ? <span className="text-red-700">{count} cancelled</span> : null;
+}
+
+/** Desktop / tablet: a scannable table. The order number button is the keyboard target; the whole row is clickable. */
+function OrdersTable({ orders, timezone, onOpen }: { orders: OrderRow[]; timezone: string; onOpen: (id: string) => void }) {
+  return (
+    <div className="hidden overflow-hidden rounded-2xl border border-sand bg-white/70 shadow-[0_1px_3px_rgba(22,33,43,0.05)] md:block">
+      <table className="w-full table-fixed text-left">
+        <colgroup>
+          <col className="w-[12%]" />
+          <col className="w-[18%]" />
+          <col className="w-[13%]" />
+          <col className="w-[19%]" />
+          <col className="w-[18%]" />
+          <col className="w-[14%]" />
+          <col className="w-[6%]" />
+        </colgroup>
+        <caption className="sr-only">Orders for the selected day. Select an order to see its items and history.</caption>
+        <thead className="bg-cream-dark text-[13px] font-semibold uppercase tracking-[0.08em] text-stone-600">
+          <tr>
+            <th scope="col" className="py-4 pl-6 pr-3">Order</th>
+            <th scope="col" className="px-3 py-4">Time</th>
+            <th scope="col" className="px-3 py-4">Table</th>
+            <th scope="col" className="px-3 py-4">Items</th>
+            <th scope="col" className="px-3 py-4">Status</th>
+            <th scope="col" className="px-3 py-4 text-right">Total</th>
+            <th scope="col" className="py-4 pr-5">
+              <span className="sr-only">Open</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-sand/80 text-[17px]">
+          {orders.map((o) => (
+            <tr key={o.id} onClick={() => onOpen(o.id)} className="cursor-pointer transition-colors hover:bg-cream">
+              <td className="py-4 pl-6 pr-3">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpen(o.id);
+                  }}
+                  aria-label={`Open order #${o.orderNumber}, table ${o.tableLabel}`}
+                  className="rounded font-bold text-ink hover:underline"
+                >
+                  #{o.orderNumber}
+                </button>
+              </td>
+              <td className="px-3 py-4">
+                <span className="inline-flex items-center gap-2.5 tabular-nums">
+                  <ClockIcon size={20} className="text-stone-700" />
+                  {formatTime(o.createdAt, timezone)}
+                </span>
+              </td>
+              <td className="px-3 py-4">
+                <span className="inline-flex items-center gap-2.5">
+                  <TableIcon size={20} className="text-stone-700" />
+                  {o.tableLabel}
+                </span>
+              </td>
+              <td className="px-3 py-4">
+                <span className="inline-flex items-center gap-3 tabular-nums">
+                  {o.itemCount}
+                  <CancelledNote count={o.cancelledCount} />
+                </span>
+              </td>
+              <td className="px-3 py-4">
+                <StatusPill status={o.status} />
+              </td>
+              <td className="px-3 py-4 text-right font-medium tabular-nums">{formatMoney(o.total, o.currencyCode)}</td>
+              <td className="py-4 pr-5 text-right text-stone-600">
+                <ChevronRightIcon size={18} className="ml-auto" />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Phones: one card per order, the whole card is a button. */
+function OrderCards({ orders, timezone, onOpen }: { orders: OrderRow[]; timezone: string; onOpen: (id: string) => void }) {
+  return (
+    <ul className="space-y-3 md:hidden" aria-label="Orders">
+      {orders.map((o) => (
+        <li key={o.id}>
+          <button
+            type="button"
+            onClick={() => onOpen(o.id)}
+            className="w-full rounded-2xl border border-sand bg-white/80 p-4 text-left shadow-[0_1px_3px_rgba(22,33,43,0.05)] hover:bg-white"
+          >
+            <span className="flex items-center justify-between gap-3">
+              <span className="text-lg font-bold text-ink">#{o.orderNumber}</span>
+              <StatusPill status={o.status} />
+            </span>
+            <span className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-stone-700">
+              <span className="inline-flex items-center gap-1.5 tabular-nums">
+                <ClockIcon size={16} /> {formatTime(o.createdAt, timezone)}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <TableIcon size={16} /> {o.tableLabel}
+              </span>
+              <span className="tabular-nums">
+                {o.itemCount} item{o.itemCount === 1 ? "" : "s"}
+              </span>
+              <CancelledNote count={o.cancelledCount} />
+            </span>
+            <span className="mt-3 flex items-center justify-between border-t border-sand pt-3">
+              <span className="text-sm text-stone-500">Total</span>
+              <span className="inline-flex items-center gap-1 font-semibold tabular-nums">
+                {formatMoney(o.total, o.currencyCode)} <ChevronRightIcon size={16} className="text-stone-500" />
+              </span>
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
