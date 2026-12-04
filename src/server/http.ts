@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ZodError, type ZodType } from "zod";
-import { AppError, badRequest } from "./errors";
+import { AppError, badRequest, notFound } from "./errors";
 import { logError } from "./log";
 
 export function json<T>(data: T, init?: ResponseInit) {
@@ -55,6 +55,15 @@ export function route<C = unknown>(handler: Handler<C>): Handler<C> {
       return errorResponse(err);
     }
   };
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Read an `[id]` route param; anything that is not a UUID is a 404, not a database error. */
+export async function idParam(params: Promise<{ id: string }>): Promise<string> {
+  const { id } = await params;
+  if (!UUID_RE.test(id)) throw notFound();
+  return id;
 }
 
 /** Client IP for rate limiting (best effort behind a proxy). */

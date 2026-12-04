@@ -21,6 +21,6 @@ export const GET = route(async (req) => {
   const guest = await requireGuest(req);
   return json({
     table: { label: guest.tableLabel },
-    hotel: { name: guest.hotelName, currencyCode: guest.currencyCode },
+    hotel: { name: guest.hotelName, currencyCode: guest.currencyCode, timezone: guest.timezone },
   });
 });
