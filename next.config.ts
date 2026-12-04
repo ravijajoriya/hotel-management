@@ -38,6 +38,8 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   serverExternalPackages: ["pg"],
   poweredByHeader: false,
+  // Hide the Next.js dev badge (errors still pop up in development; never shown in production).
+  devIndicators: false,
   turbopack: {
     rules: {
       "*.css": {
