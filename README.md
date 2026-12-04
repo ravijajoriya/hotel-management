@@ -43,7 +43,7 @@ Demo staff accounts (password `password123`, demo data only):
 | `npm run dev` | Start the dev server |
 | `npm run check` | Typecheck, lint and run tests |
 | `npm test` | Run tests against `TEST_DATABASE_URL` (wiped between tests) |
-| `npm run db:migrate` | Create/apply a migration after editing `prisma/schema.prisma` |
+| `npm run db:migrate` | Create/apply a migration after editing `prisma/schema.prisma` (then run `npm run db:generate` and restart `npm run dev`, which keeps the old client in memory) |
 | `npm run db:deploy` | Apply migrations (production / CI) |
 | `npm run db:seed` | Re-create demo data |
 | `npm run db:reset` | Drop, re-migrate and re-seed the dev database |
@@ -53,7 +53,8 @@ Demo staff accounts (password `password123`, demo data only):
 ```
 prisma/              schema, migrations, seed
 src/server/          business rules (server only): auth, guest sessions, tables/QR, menu, settings,
-                     ordering (quote + idempotent submit), money, derived order status
+                     ordering (quote + idempotent submit), money, derived order status,
+                     kitchen (item state machine, ticket queue)
 src/app/api/         route handlers: guest/*, auth/*, admin/*, staff/*, kitchen/*
 src/app/t/[token]    guest QR app
 src/app/(staff)/     staff screens, guarded by role: admin/*, floor, kitchen
@@ -85,7 +86,7 @@ tests/               integration tests (call route handlers directly against a t
 | 1. Foundation: schema, staff sign-in, tables, QR tokens | Done |
 | 2. Menu: admin editor, guest menu | Done |
 | 3. Ordering: cart, submit, table session, order status | Done |
-| 4. Kitchen: live ticket queue | Next |
-| 5. Service requests | |
+| 4. Kitchen: live ticket queue | Done |
+| 5. Service requests | Next |
 | 6. Staff cancellation | |
 | 7. Hardening | |

@@ -316,6 +316,7 @@ model OrderItem {
   id                 String          @id @default(uuid()) @db.Uuid
   orderId            String          @map("order_id") @db.Uuid
   menuItemId         String?         @map("menu_item_id") @db.Uuid
+  lineNumber         Int             @default(0) @map("line_number") // position in the order as the guest placed it
   itemNameSnapshot   String          @map("item_name_snapshot")
   unitPriceSnapshot  Decimal         @map("unit_price_snapshot") @db.Decimal(12, 2) // base + option deltas
   quantity           Int

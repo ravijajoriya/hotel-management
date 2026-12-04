@@ -133,7 +133,7 @@ export async function quoteCart(guest: GuestContext, input: z.infer<typeof quote
   return serializeQuote(await priceCart(db, guest.hotelId, input.lines));
 }
 
-const orderInclude = { items: { orderBy: { createdAt: "asc" } }, table: true } satisfies Prisma.OrderInclude;
+const orderInclude = { items: { orderBy: { lineNumber: "asc" } }, table: true } satisfies Prisma.OrderInclude;
 type OrderWithItems = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
 
 /**
@@ -175,6 +175,7 @@ export async function placeOrder(guest: GuestContext, input: z.infer<typeof plac
           idempotencyKey: input.idempotencyKey,
           items: {
             create: quote.priced.map((l) => ({
+              lineNumber: l.index + 1,
               menuItemId: l.menuItemId,
               itemNameSnapshot: l.name,
               unitPriceSnapshot: l.unitPrice,
