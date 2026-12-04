@@ -188,7 +188,14 @@ export const menuItemInput = z.object({
   categoryId: z.string().uuid(),
   name: z.string().trim().min(1).max(120),
   description: z.string().trim().max(600).optional().nullable(),
-  imageUrl: z.string().trim().url().max(500).optional().nullable().or(z.literal("")),
+  imageUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .regex(/^https?:\/\/\S+$/i, "Image URL must start with https:// or http://")
+    .optional()
+    .nullable()
+    .or(z.literal("")),
   basePrice: nonNegativeMoney,
   isAvailable: z.boolean().default(true),
   isActive: z.boolean().default(true),

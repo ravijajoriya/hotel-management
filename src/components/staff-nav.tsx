@@ -56,13 +56,14 @@ export function StaffNav() {
         <button
           className="ml-auto rounded-lg px-3 py-2 text-sm font-medium hover:bg-stone-100 md:hidden"
           aria-expanded={open}
+          aria-controls="staff-mobile-nav"
           onClick={() => setOpen((o) => !o)}
         >
           Menu
         </button>
       </div>
       {open && (
-        <nav className="border-t border-stone-200 px-4 py-2 md:hidden" aria-label="Staff">
+        <nav id="staff-mobile-nav" className="border-t border-stone-200 px-4 py-2 md:hidden" aria-label="Staff">
           {links.map((l) => (
             <Link key={l.href} href={l.href} onClick={() => setOpen(false)} className="block rounded-lg px-3 py-3 font-medium hover:bg-stone-100">
               {l.label}

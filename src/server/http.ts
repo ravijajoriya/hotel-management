@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ZodError, type ZodType } from "zod";
-import { AppError, badRequest, notFound } from "./errors";
-import { logError } from "./log";
+import { AppError, badRequest, forbidden, notFound } from "./errors";
+import { logError, logWarn } from "./log";
 
 export function json<T>(data: T, init?: ResponseInit) {
   return NextResponse.json(data, init);
@@ -46,10 +46,35 @@ export function errorResponse(err: unknown) {
 
 type Handler<C> = (req: NextRequest, ctx: C) => Promise<Response>;
 
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * CSRF defence in depth (cookies are already SameSite=Lax): a state-changing request that
+ * says it comes from another site is refused. Browsers always send Origin on cross-site
+ * POST/PUT/PATCH/DELETE; requests without one (curl, server-to-server) are allowed.
+ */
+export function assertSameOrigin(req: NextRequest) {
+  if (SAFE_METHODS.has(req.method)) return;
+  const origin = req.headers.get("origin");
+  if (!origin) return;
+  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? req.nextUrl.host;
+  let originHost: string;
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    originHost = "";
+  }
+  if (originHost !== host) {
+    logWarn("cross_origin_refused", { origin, host, path: req.nextUrl.pathname, method: req.method, ip: clientIp(req) });
+    throw forbidden("Cross-site request refused");
+  }
+}
+
 /** Wrap a route handler so AppError / ZodError / unknown errors become JSON responses. */
 export function route<C = unknown>(handler: Handler<C>): Handler<C> {
   return async (req, ctx) => {
     try {
+      assertSameOrigin(req);
       return await handler(req, ctx);
     } catch (err) {
       return errorResponse(err);
