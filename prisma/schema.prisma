@@ -1,0 +1,450 @@
+// Hotel QR Ordering App — database schema.
+// Follows section 5 of the developer handoff. Logical names are mapped to
+// snake_case tables/columns. Money uses NUMERIC, timestamps are stored in UTC.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum StaffRole {
+  admin
+  manager
+  waiter
+  kitchen
+}
+
+enum OrderStatus {
+  submitted
+  accepted
+  in_preparation
+  ready
+  served
+  cancelled
+}
+
+enum OrderItemStatus {
+  queued
+  accepted
+  cooking
+  ready
+  served
+  cancelled
+  rejected
+}
+
+enum ActorType {
+  guest
+  staff
+  system
+}
+
+enum ServiceRequestType {
+  waiter
+  cleaning
+  water
+  cutlery
+  bill
+  cancel_item
+  other
+}
+
+enum ServiceRequestStatus {
+  open
+  acknowledged
+  in_progress
+  resolved
+  dismissed
+}
+
+enum OptionType {
+  single
+  multi
+}
+
+// ─────────────────────── Tenancy & staff ────────────────────────
+
+model Hotel {
+  id               String   @id @default(uuid()) @db.Uuid
+  name             String
+  timezone         String   @default("UTC")
+  currencyCode     String   @default("INR") @map("currency_code") @db.Char(3)
+  taxRate          Decimal  @default(0) @map("tax_rate") @db.Decimal(6, 4) // 0.0500 = 5%
+  serviceFeeRate   Decimal  @default(0) @map("service_fee_rate") @db.Decimal(6, 4)
+  pricesIncludeTax Boolean  @default(false) @map("prices_include_tax")
+  orderCounter     Int      @default(0) @map("order_counter") // source for human-readable order numbers
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships     HotelMembership[]
+  tables          DiningTable[]
+  categories      MenuCategory[]
+  menuItems       MenuItem[]
+  sessions        TableSession[]
+  orders          Order[]
+  serviceRequests ServiceRequest[]
+
+  @@map("hotels")
+}
+
+model User {
+  id                 String   @id @default(uuid()) @db.Uuid
+  name               String
+  email              String   @unique
+  passwordHash       String?  @map("password_hash")
+  identityProviderId String?  @unique @map("identity_provider_id")
+  isActive           Boolean  @default(true) @map("is_active")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships           HotelMembership[]
+  acceptedOrders        Order[]                @relation("OrderAcceptedBy")
+  cancelledItems        OrderItem[]            @relation("OrderItemCancelledBy")
+  orderStatusEvents     OrderStatusEvent[]
+  orderItemStatusEvents OrderItemStatusEvent[]
+  assignedRequests      ServiceRequest[]       @relation("ServiceRequestAssignee")
+  serviceRequestEvents  ServiceRequestEvent[]
+
+  @@map("users")
+}
+
+model HotelMembership {
+  id        String    @id @default(uuid()) @db.Uuid
+  hotelId   String    @map("hotel_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  role      StaffRole
+  isActive  Boolean   @default(true) @map("is_active")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  hotel Hotel @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([hotelId, userId])
+  @@index([userId])
+  @@map("hotel_memberships")
+}
+
+// ───────────────────────── Tables & QR ──────────────────────────
+
+model DiningTable {
+  id        String   @id @default(uuid()) @db.Uuid
+  hotelId   String   @map("hotel_id") @db.Uuid
+  label     String
+  area      String?
+  capacity  Int?
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  hotel           Hotel            @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  qrTokens        QrToken[]
+  sessions        TableSession[]
+  orders          Order[]
+  serviceRequests ServiceRequest[]
+
+  @@unique([hotelId, label])
+  @@index([hotelId])
+  @@map("dining_tables")
+}
+
+/// Only a SHA-256 hash of the QR token is stored; the raw token lives only in the printed QR.
+model QrToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  tableId   String    @map("table_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  table    DiningTable    @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  sessions TableSession[]
+
+  @@index([tableId])
+  @@map("qr_tokens")
+}
+
+// ───────────────────────────── Menu ─────────────────────────────
+
+model MenuCategory {
+  id        String   @id @default(uuid()) @db.Uuid
+  hotelId   String   @map("hotel_id") @db.Uuid
+  name      String
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  hotel Hotel      @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  items MenuItem[]
+
+  @@index([hotelId, sortOrder])
+  @@map("menu_categories")
+}
+
+model MenuItem {
+  id              String   @id @default(uuid()) @db.Uuid
+  hotelId         String   @map("hotel_id") @db.Uuid
+  categoryId      String   @map("category_id") @db.Uuid
+  name            String
+  description     String?
+  imageUrl        String?  @map("image_url")
+  basePrice       Decimal  @map("base_price") @db.Decimal(12, 2)
+  currencyCode    String   @map("currency_code") @db.Char(3)
+  isAvailable     Boolean  @default(true) @map("is_available") // temporary "sold out" toggle
+  isActive        Boolean  @default(true) @map("is_active") // soft delete: hidden from guests, kept for history
+  allergens       String[] @default([])
+  spiceLevels     String[] @default([]) @map("spice_levels") // allowed scale, empty = not applicable
+  sweetnessLevels String[] @default([]) @map("sweetness_levels")
+  sortOrder       Int      @default(0) @map("sort_order")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  hotel      Hotel            @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  category   MenuCategory     @relation(fields: [categoryId], references: [id])
+  options    MenuItemOption[]
+  orderItems OrderItem[]
+
+  @@index([hotelId, categoryId, sortOrder])
+  @@map("menu_items")
+}
+
+model MenuItemOption {
+  id         String     @id @default(uuid()) @db.Uuid
+  menuItemId String     @map("menu_item_id") @db.Uuid
+  name       String
+  optionType OptionType @default(single) @map("option_type")
+  required   Boolean    @default(false)
+  minSelect  Int        @default(0) @map("min_select")
+  maxSelect  Int        @default(1) @map("max_select")
+  sortOrder  Int        @default(0) @map("sort_order")
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  menuItem MenuItem          @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  values   MenuOptionValue[]
+
+  @@index([menuItemId])
+  @@map("menu_item_options")
+}
+
+model MenuOptionValue {
+  id          String   @id @default(uuid()) @db.Uuid
+  optionId    String   @map("option_id") @db.Uuid
+  label       String
+  priceDelta  Decimal  @default(0) @map("price_delta") @db.Decimal(12, 2)
+  sortOrder   Int      @default(0) @map("sort_order")
+  isAvailable Boolean  @default(true) @map("is_available")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  option MenuItemOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+
+  @@index([optionId])
+  @@map("menu_option_values")
+}
+
+// ─────────────────────── Sessions & orders ───────────────────────
+
+/// A table session is shared by everyone at the table; each guest may place separate orders into it.
+/// Guests hold a signed cookie naming the session and the QR token they scanned (see src/server/guest).
+model TableSession {
+  id        String    @id @default(uuid()) @db.Uuid
+  hotelId   String    @map("hotel_id") @db.Uuid
+  tableId   String    @map("table_id") @db.Uuid
+  qrTokenId String?   @map("qr_token_id") @db.Uuid
+  openedAt  DateTime  @default(now()) @map("opened_at") @db.Timestamptz(3)
+  closedAt  DateTime? @map("closed_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  hotel           Hotel            @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  table           DiningTable      @relation(fields: [tableId], references: [id])
+  qrToken         QrToken?         @relation(fields: [qrTokenId], references: [id])
+  orders          Order[]
+  serviceRequests ServiceRequest[]
+
+  @@index([hotelId, tableId, closedAt])
+  @@map("table_sessions")
+}
+
+model Order {
+  id               String      @id @default(uuid()) @db.Uuid
+  hotelId          String      @map("hotel_id") @db.Uuid
+  tableId          String      @map("table_id") @db.Uuid
+  sessionId        String      @map("session_id") @db.Uuid
+  orderNumber      Int         @map("order_number")
+  status           OrderStatus @default(submitted)
+  currencyCode     String      @map("currency_code") @db.Char(3)
+  subtotal         Decimal     @db.Decimal(12, 2)
+  tax              Decimal     @db.Decimal(12, 2)
+  serviceFee       Decimal     @map("service_fee") @db.Decimal(12, 2)
+  total            Decimal     @db.Decimal(12, 2)
+  taxRate          Decimal     @map("tax_rate") @db.Decimal(6, 4) // policy snapshot used for recalculation
+  serviceFeeRate   Decimal     @map("service_fee_rate") @db.Decimal(6, 4)
+  pricesIncludeTax Boolean     @map("prices_include_tax")
+  guestNote        String?     @map("guest_note")
+  idempotencyKey   String      @map("idempotency_key")
+  acceptedById     String?     @map("accepted_by") @db.Uuid
+  acceptedAt       DateTime?   @map("accepted_at") @db.Timestamptz(3)
+  version          Int         @default(0)
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  hotel           Hotel              @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  table           DiningTable        @relation(fields: [tableId], references: [id])
+  session         TableSession       @relation(fields: [sessionId], references: [id])
+  acceptedBy      User?              @relation("OrderAcceptedBy", fields: [acceptedById], references: [id])
+  items           OrderItem[]
+  statusEvents    OrderStatusEvent[]
+  serviceRequests ServiceRequest[]
+
+  @@unique([hotelId, orderNumber])
+  @@unique([sessionId, idempotencyKey])
+  @@index([hotelId, status, createdAt])
+  @@index([tableId])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                 String          @id @default(uuid()) @db.Uuid
+  orderId            String          @map("order_id") @db.Uuid
+  menuItemId         String?         @map("menu_item_id") @db.Uuid
+  itemNameSnapshot   String          @map("item_name_snapshot")
+  unitPriceSnapshot  Decimal         @map("unit_price_snapshot") @db.Decimal(12, 2) // base + option deltas
+  quantity           Int
+  lineTotal          Decimal         @map("line_total") @db.Decimal(12, 2)
+  selectedOptions    Json            @default("[]") @map("selected_options") // [{option, value, priceDelta}]
+  allergensSnapshot  String[]        @default([]) @map("allergens_snapshot")
+  spiceLevel         String?         @map("spice_level")
+  sweetnessLevel     String?         @map("sweetness_level")
+  note               String?
+  status             OrderItemStatus @default(queued)
+  kitchenNote        String?         @map("kitchen_note")
+  cancellationReason String?         @map("cancellation_reason")
+  cancelledById      String?         @map("cancelled_by") @db.Uuid
+  cancelledAt        DateTime?       @map("cancelled_at") @db.Timestamptz(3)
+  acceptedAt         DateTime?       @map("accepted_at") @db.Timestamptz(3)
+  cookingAt          DateTime?       @map("cooking_at") @db.Timestamptz(3)
+  readyAt            DateTime?       @map("ready_at") @db.Timestamptz(3)
+  servedAt           DateTime?       @map("served_at") @db.Timestamptz(3)
+  version            Int             @default(0) // optimistic concurrency for staff actions
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  order           Order                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem        MenuItem?              @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+  cancelledBy     User?                  @relation("OrderItemCancelledBy", fields: [cancelledById], references: [id])
+  statusEvents    OrderItemStatusEvent[]
+  serviceRequests ServiceRequest[]
+
+  @@index([orderId])
+  @@index([status])
+  @@map("order_items")
+}
+
+model OrderStatusEvent {
+  id          String       @id @default(uuid()) @db.Uuid
+  orderId     String       @map("order_id") @db.Uuid
+  fromStatus  OrderStatus? @map("from_status")
+  toStatus    OrderStatus  @map("to_status")
+  actorUserId String?      @map("actor_user_id") @db.Uuid
+  actorType   ActorType    @map("actor_type")
+  note        String?
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  actor User? @relation(fields: [actorUserId], references: [id])
+
+  @@index([orderId, createdAt])
+  @@map("order_status_events")
+}
+
+model OrderItemStatusEvent {
+  id          String           @id @default(uuid()) @db.Uuid
+  orderItemId String           @map("order_item_id") @db.Uuid
+  fromStatus  OrderItemStatus? @map("from_status")
+  toStatus    OrderItemStatus  @map("to_status")
+  actorUserId String?          @map("actor_user_id") @db.Uuid
+  actorType   ActorType        @map("actor_type")
+  reason      String?
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  actor     User?     @relation(fields: [actorUserId], references: [id])
+
+  @@index([orderItemId, createdAt])
+  @@map("order_item_status_events")
+}
+
+// ─────────────────────── Service requests ────────────────────────
+
+model ServiceRequest {
+  id             String               @id @default(uuid()) @db.Uuid
+  hotelId        String               @map("hotel_id") @db.Uuid
+  tableId        String               @map("table_id") @db.Uuid
+  sessionId      String               @map("session_id") @db.Uuid
+  orderId        String?              @map("order_id") @db.Uuid
+  orderItemId    String?              @map("order_item_id") @db.Uuid // set for cancel_item requests
+  type           ServiceRequestType
+  message        String?
+  status         ServiceRequestStatus @default(open)
+  assignedToId   String?              @map("assigned_to") @db.Uuid
+  acknowledgedAt DateTime?            @map("acknowledged_at") @db.Timestamptz(3)
+  resolvedAt     DateTime?            @map("resolved_at") @db.Timestamptz(3)
+  version        Int                  @default(0)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  hotel      Hotel                 @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  table      DiningTable           @relation(fields: [tableId], references: [id])
+  session    TableSession          @relation(fields: [sessionId], references: [id])
+  order      Order?                @relation(fields: [orderId], references: [id])
+  orderItem  OrderItem?            @relation(fields: [orderItemId], references: [id])
+  assignedTo User?                 @relation("ServiceRequestAssignee", fields: [assignedToId], references: [id])
+  events     ServiceRequestEvent[]
+
+  @@index([hotelId, status, createdAt])
+  @@index([sessionId, type, status])
+  @@map("service_requests")
+}
+
+model ServiceRequestEvent {
+  id          String                @id @default(uuid()) @db.Uuid
+  requestId   String                @map("request_id") @db.Uuid
+  actorUserId String?               @map("actor_user_id") @db.Uuid
+  actorType   ActorType             @map("actor_type")
+  fromStatus  ServiceRequestStatus? @map("from_status")
+  toStatus    ServiceRequestStatus  @map("to_status")
+  note        String?
+  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  request ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actor   User?          @relation(fields: [actorUserId], references: [id])
+
+  @@index([requestId, createdAt])
+  @@map("service_request_events")
+}
+
+// ───────────────────────── Audit trail ──────────────────────────
+
+/// Sensitive management edits (menu prices, staff roles, QR revocation, settings).
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  hotelId     String   @map("hotel_id") @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    String?  @map("entity_id")
+  details     Json?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([hotelId, createdAt])
+  @@map("audit_logs")
+}
