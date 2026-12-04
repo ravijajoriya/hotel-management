@@ -34,7 +34,17 @@ type Ticket = {
   acceptedBy: string | null;
   items: Item[];
 };
-type Queue = { serverTime: string; tickets: Ticket[] };
+type Cancellation = {
+  id: string;
+  name: string;
+  quantity: number;
+  orderNumber: number;
+  tableLabel: string;
+  reason: string | null;
+  fromStatus: string | null;
+  cancelledAt: string;
+};
+type Queue = { serverTime: string; tickets: Ticket[]; cancellations: Cancellation[] };
 
 const NEXT: Record<string, { to: string; label: string } | undefined> = {
   queued: { to: "accepted", label: "Accept" },
@@ -59,7 +69,9 @@ export default function KitchenPage() {
   const [rejecting, setRejecting] = useState<Item | null>(null);
   const [noting, setNoting] = useState<Item | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const sound = useArrivalSound(data?.tickets.map((t) => t.id));
+  const sound = useArrivalSound(data ? [...data.tickets.map((t) => t.id), ...data.cancellations.map((c) => `x-${c.id}`)] : undefined);
+  const [seenCancellations, setSeenCancellations] = useState<string[]>([]);
+  const unseenCancellations = (data?.cancellations ?? []).filter((c) => !seenCancellations.includes(c.id));
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
@@ -142,6 +154,28 @@ export default function KitchenPage() {
         </div>
       </div>
 
+      {unseenCancellations.length > 0 && (
+        <div role="alert" className="space-y-2 rounded-2xl border-2 border-red-500 bg-red-50 p-4">
+          <p className="text-lg font-bold text-red-800">Cancelled by floor staff: stop making these</p>
+          <ul className="space-y-2">
+            {unseenCancellations.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-red-900">
+                  <strong>
+                    {c.quantity} × {c.name}
+                  </strong>{" "}
+                  · Table {c.tableLabel} #{c.orderNumber}
+                  {c.fromStatus && ` · was ${ITEM_STATUS_LABEL[c.fromStatus]?.toLowerCase() ?? c.fromStatus}`}
+                  {c.reason && ` · “${c.reason}”`} · {formatTime(c.cancelledAt, staff.timezone)}
+                </span>
+                <Button size="sm" variant="secondary" onClick={() => setSeenCancellations((s) => [...s, c.id])}>
+                  Got it
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {notice && <Alert tone="amber">{notice}</Alert>}
       {error && <Alert>Can&apos;t reach the server: {error.message}. Showing the last update.</Alert>}
 

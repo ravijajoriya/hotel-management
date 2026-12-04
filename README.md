@@ -54,7 +54,8 @@ Demo staff accounts (password `password123`, demo data only):
 prisma/              schema, migrations, seed
 src/server/          business rules (server only): auth, guest sessions, tables/QR, menu, settings,
                      ordering (quote + idempotent submit), money, derived order status,
-                     kitchen (item state machine, ticket queue), service requests + floor snapshot
+                     kitchen (item state machine, ticket queue), service requests + floor snapshot,
+                     cancellation (staff-only, audited), admin order history
 src/app/api/         route handlers: guest/*, auth/*, admin/*, staff/*, kitchen/*
 src/app/t/[token]    guest QR app
 src/app/(staff)/     staff screens, guarded by role: admin/*, floor, kitchen
@@ -69,7 +70,8 @@ tests/               integration tests (call route handlers directly against a t
 - **Staff** sign in with email + password (scrypt). The signed cookie holds only user and hotel ids; membership, role and active flags are re-checked on every request, so deactivation takes effect immediately.
 - Every staff query is scoped to the signed-in hotel. Roles: `kitchen` (kitchen screen), `waiter` (floor), `manager`/`admin` (everything, including management).
 - Money is `NUMERIC` in the database and `Decimal` in code; the server computes all prices and totals.
-- Sensitive management edits (prices, availability, QR issue/revoke, settings) are written to `audit_logs`.
+- Sensitive management edits (prices, availability, QR issue/revoke, settings) and item cancellations are written to `audit_logs`.
+- **Guests cannot cancel.** There is no guest cancel endpoint; guests send a "cancel an item" request and a waiter or manager cancels it with a reason. Items already cooking or ready need an explicit confirmation; served items can't be cancelled.
 
 ## Assumptions (defaults from the handoff; confirm with the hotel)
 
@@ -88,5 +90,5 @@ tests/               integration tests (call route handlers directly against a t
 | 3. Ordering: cart, submit, table session, order status | Done |
 | 4. Kitchen: live ticket queue | Done |
 | 5. Service requests | Done |
-| 6. Staff cancellation | Next |
-| 7. Hardening | |
+| 6. Staff cancellation | Done |
+| 7. Hardening (+ staff management screen) | Next |
