@@ -8,6 +8,18 @@
   --color-brand-600: #0f6f5b;
   --color-brand-700: #0c5a4a;
   --color-ink: #16212b;
+
+  /* Staff dashboard shell */
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, ui-serif, serif;
+  --color-forest-950: #062b22;
+  --color-forest-900: #0a3a2f;
+  --color-forest-800: #0d4a3c;
+  --color-forest-700: #17604e;
+  --color-forest-600: #1f735e;
+  --color-gold-400: #d8b46c;
+  --color-cream: #f8f5ef;
+  --color-cream-dark: #f1ece3;
+  --color-sand: #e5dfd4;
 }
 
 html {
@@ -22,6 +34,19 @@ body {
 :focus-visible {
   outline: 3px solid var(--color-brand-500);
   outline-offset: 2px;
+}
+
+/* Native date input with our own icon: the whole field opens the browser's picker. */
+.date-input {
+  position: relative;
+}
+.date-input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  opacity: 0;
+  cursor: pointer;
 }
 
 @media (prefers-reduced-motion: reduce) {
