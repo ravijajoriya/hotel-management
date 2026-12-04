@@ -16,6 +16,7 @@ export type GuestContext = {
   hotelId: string;
   hotelName: string;
   currencyCode: string;
+  timezone: string;
 };
 
 const invalidQr = () =>
@@ -84,6 +85,7 @@ export async function getGuestFromCookie(cookieValue: string | undefined): Promi
     hotelId: session.hotelId,
     hotelName: session.hotel.name,
     currencyCode: session.hotel.currencyCode,
+    timezone: session.hotel.timezone,
   };
 }
 
