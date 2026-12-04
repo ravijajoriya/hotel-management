@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Alert, Badge, Button, Card, EmptyState, Field, Input, Modal, Select, Textarea } from "@/components/ui";
+import { ChevronDownIcon, FilterIcon, PencilIcon, PlusIcon, SearchIcon } from "@/components/icons";
+import { Alert, Badge, Button, EmptyState, Field, Input, Modal, Select, Textarea } from "@/components/ui";
 import { useStaff } from "@/components/staff-context";
 import { api, ApiError } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
@@ -34,6 +35,25 @@ type Item = {
 };
 type Category = { id: string; name: string; sortOrder: number; isActive: boolean };
 type MenuData = { categories: Category[]; items: Item[] };
+type Availability = "all" | "available" | "sold_out" | "removed";
+
+const AVAILABILITY: { value: Availability; label: string }[] = [
+  { value: "all", label: "All items" },
+  { value: "available", label: "Available" },
+  { value: "sold_out", label: "Sold out" },
+  { value: "removed", label: "Removed" },
+];
+
+function matchesAvailability(i: Item, a: Availability) {
+  if (a === "available") return i.isActive && i.isAvailable;
+  if (a === "sold_out") return i.isActive && !i.isAvailable;
+  if (a === "removed") return !i.isActive;
+  return true;
+}
+
+const sectionId = (categoryId: string) => `category-${categoryId}`;
+const control =
+  "h-11 w-full appearance-none rounded-xl border border-stone-300 bg-white/80 text-[15px] text-ink sm:text-base shadow-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100";
 
 export default function MenuAdminPage() {
   const staff = useStaff();
@@ -42,6 +62,10 @@ export default function MenuAdminPage() {
   const [editingCategory, setEditingCategory] = useState<Category | "new" | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [availability, setAvailability] = useState<Availability>("all");
+  const [activeCategory, setActiveCategory] = useState<string | null>(null);
 
   async function toggle(item: Item, flags: Partial<Pick<Item, "isAvailable" | "isActive">>) {
     setBusy(item.id);
@@ -56,71 +80,225 @@ export default function MenuAdminPage() {
     }
   }
 
+  const q = search.trim().toLowerCase();
+  const filtering = q !== "" || categoryFilter !== "" || availability !== "all";
+  const visibleItems = (c: Category) =>
+    (data?.items ?? []).filter(
+      (i) => i.categoryId === c.id && matchesAvailability(i, availability) && (!q || `${i.name} ${i.description ?? ""}`.toLowerCase().includes(q)),
+    );
+  const sections = (data?.categories ?? [])
+    .filter((c) => !categoryFilter || c.id === categoryFilter)
+    .map((c) => ({ category: c, items: visibleItems(c) }))
+    .filter((s) => !filtering || s.items.length > 0);
+  const shownCount = sections.reduce((n, s) => n + s.items.length, 0);
+  const currentCategory = activeCategory ?? data?.categories[0]?.id ?? null;
+
+  function jumpTo(c: Category) {
+    setActiveCategory(c.id);
+    // If a filter would hide the section, show everything again first.
+    if (categoryFilter && categoryFilter !== c.id) setCategoryFilter("");
+    requestAnimationFrame(() => {
+      const el = document.getElementById(sectionId(c.id));
+      el?.scrollIntoView({ behavior: "smooth", block: "start" });
+      el?.focus({ preventScroll: true });
+    });
+  }
+
+  function clearFilters() {
+    setSearch("");
+    setCategoryFilter("");
+    setAvailability("all");
+  }
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Menu</h1>
-          <p className="text-sm text-stone-500">
-            Mark items sold out without deleting them. Editing prices never changes past orders.
-          </p>
+          <h1 className="font-display text-3xl font-semibold tracking-tight text-ink lg:text-[32px]">Menu</h1>
+          <p className="mt-1 text-stone-600">Mark items sold out without deleting them. Editing prices never changes past orders.</p>
         </div>
-        <Button variant="secondary" onClick={() => setEditingCategory("new")}>
-          Add category
+        <Button onClick={() => setEditingCategory("new")} className="bg-forest-800 hover:bg-forest-900">
+          <PlusIcon size={20} /> Add category
         </Button>
       </div>
       {(error || actionError) && <Alert>{actionError ?? error?.message}</Alert>}
+
       {!data ? (
         <p className="text-stone-500">Loading…</p>
       ) : data.categories.length === 0 ? (
         <EmptyState title="No categories yet">Add a category such as Starters, then add dishes to it.</EmptyState>
       ) : (
-        data.categories.map((c) => {
-          const items = data.items.filter((i) => i.categoryId === c.id);
-          return (
-            <section key={c.id} aria-labelledby={`cat-${c.id}`}>
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                <h2 id={`cat-${c.id}`} className="text-lg font-semibold">
-                  {c.name}
-                </h2>
-                {!c.isActive && <Badge tone="red">Hidden</Badge>}
-                <Button size="sm" variant="ghost" onClick={() => setEditingCategory(c)}>
-                  Edit category
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setEditingItem({ categoryId: c.id })}>
-                  + Add item
-                </Button>
+        <div className="grid items-start gap-5 lg:grid-cols-[13.5rem_minmax(0,1fr)]">
+          {/* Category index: jumps to the category's section below. Sticky beside the list on desktop. */}
+          <nav aria-label="Menu categories" className="rounded-2xl border border-sand bg-white/60 p-2 lg:sticky lg:top-24">
+            <ul className="flex flex-wrap gap-1.5 lg:flex-col lg:gap-1">
+              {data.categories.map((c) => {
+                const count = data.items.filter((i) => i.categoryId === c.id && i.isActive).length;
+                const active = c.id === currentCategory;
+                return (
+                  <li key={c.id}>
+                    <a
+                      href={`#${sectionId(c.id)}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        jumpTo(c);
+                      }}
+                      aria-current={active ? "true" : undefined}
+                      className={`flex min-h-10 items-center justify-between gap-3 rounded-xl border-l-4 px-3 text-[17px] transition-colors lg:min-h-11 ${
+                        active ? "border-forest-700 bg-brand-50 font-semibold text-ink" : "border-transparent text-ink hover:bg-cream-dark"
+                      }`}
+                    >
+                      <span className={c.isActive ? "" : "text-stone-500"}>
+                        {c.name}
+                        {!c.isActive && <span className="sr-only"> (hidden from guests)</span>}
+                      </span>
+                      <span className="min-w-7 rounded-md bg-stone-200/70 px-1.5 py-0.5 text-center text-sm font-semibold tabular-nums text-stone-700">
+                        {count}
+                        <span className="sr-only"> items</span>
+                      </span>
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+
+          <div className="min-w-0 space-y-4">
+            <div className="flex flex-col gap-3 md:flex-row">
+              <label className="relative block min-w-0 flex-1">
+                <span className="sr-only">Search menu items</span>
+                <SearchIcon size={19} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-stone-600" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search menu items (e.g. biryani, soup…)"
+                  className={`${control} pl-11 pr-4 placeholder:text-stone-500`}
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-3 md:flex md:flex-none">
+                <label className="relative block md:w-48">
+                  <span className="sr-only">Category</span>
+                  <FilterIcon size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-forest-900" />
+                  <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className={`${control} pl-10 pr-9`}>
+                    <option value="">All categories</option>
+                    {data.categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDownIcon size={17} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-forest-900" />
+                </label>
+                <label className="relative block md:w-36">
+                  <span className="sr-only">Availability</span>
+                  <select value={availability} onChange={(e) => setAvailability(e.target.value as Availability)} className={`${control} pl-4 pr-9`}>
+                    {AVAILABILITY.map((a) => (
+                      <option key={a.value} value={a.value}>
+                        {a.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDownIcon size={17} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-forest-900" />
+                </label>
               </div>
-              <Card className="divide-y divide-stone-100">
-                {items.length === 0 && <p className="px-4 py-3 text-sm text-stone-500">No items in this category.</p>}
-                {items.map((i) => (
-                  <div key={i.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className={i.isActive ? "font-medium" : "font-medium text-stone-400 line-through"}>{i.name}</span>
-                        {!i.isActive && <Badge tone="red">Removed</Badge>}
-                        {i.isActive && !i.isAvailable && <Badge tone="amber">Sold out</Badge>}
-                        {i.options.length > 0 && <Badge>{i.options.length} options</Badge>}
-                      </div>
-                      <p className="truncate text-sm text-stone-500">{i.description}</p>
-                    </div>
-                    <span className="w-24 text-right font-medium tabular-nums">{formatMoney(i.basePrice, staff.currencyCode)}</span>
+            </div>
+
+            <p className="sr-only" aria-live="polite">
+              {filtering ? `${shownCount} matching item${shownCount === 1 ? "" : "s"}` : ""}
+            </p>
+
+            {sections.length === 0 ? (
+              <EmptyState title="No menu items match">
+                <Button size="sm" variant="secondary" onClick={clearFilters} className="mt-2">
+                  Clear search and filters
+                </Button>
+              </EmptyState>
+            ) : (
+              sections.map(({ category: c, items }) => (
+                <section
+                  key={c.id}
+                  id={sectionId(c.id)}
+                  tabIndex={-1}
+                  aria-labelledby={`${sectionId(c.id)}-h`}
+                  className="scroll-mt-24 overflow-hidden rounded-2xl border border-sand bg-white/75 shadow-[0_1px_3px_rgba(22,33,43,0.05)] outline-none"
+                >
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 bg-cream-dark px-4 py-1.5">
+                    <h2 id={`${sectionId(c.id)}-h`} className="text-lg font-semibold text-ink">
+                      {c.name} <span className="font-normal tabular-nums">({items.length})</span>
+                    </h2>
+                    {!c.isActive && <Badge tone="red">Hidden from guests</Badge>}
+                    <span className="hidden h-5 w-px bg-stone-300 sm:block" aria-hidden="true" />
                     <div className="flex gap-1">
-                      {i.isActive && (
-                        <Button size="sm" variant="secondary" loading={busy === i.id} onClick={() => toggle(i, { isAvailable: !i.isAvailable })}>
-                          {i.isAvailable ? "Mark sold out" : "Back in stock"}
-                        </Button>
-                      )}
-                      <Button size="sm" variant="ghost" onClick={() => setEditingItem(i)}>
-                        Edit
-                      </Button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingCategory(c)}
+                        aria-label={`Edit category ${c.name}`}
+                        className="inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2.5 text-[15px] font-medium text-ink hover:bg-white/70"
+                      >
+                        <PencilIcon size={16} /> Edit category
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingItem({ categoryId: c.id })}
+                        aria-label={`Add item to ${c.name}`}
+                        className="inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2.5 text-[15px] font-medium text-ink hover:bg-white/70"
+                      >
+                        <PlusIcon size={17} /> Add item
+                      </button>
                     </div>
                   </div>
-                ))}
-              </Card>
-            </section>
-          );
-        })
+                  <ul className="divide-y divide-sand/80">
+                    {items.length === 0 && <li className="px-4 py-3 text-sm text-stone-500">No items in this category.</li>}
+                    {items.map((i) => (
+                      <li key={i.id} className="flex flex-col gap-2 px-4 py-2 sm:flex-row sm:items-center sm:gap-4">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={`text-base font-semibold leading-snug ${i.isActive ? "text-ink" : "text-stone-400 line-through"}`}>{i.name}</span>
+                            {!i.isActive && <Badge tone="red">Removed</Badge>}
+                            {i.isActive && !i.isAvailable && <Badge tone="amber">Sold out</Badge>}
+                            {i.options.length > 0 && (
+                              <Badge>
+                                {i.options.length} option{i.options.length === 1 ? "" : "s"}
+                              </Badge>
+                            )}
+                          </div>
+                          {i.description && <p className="line-clamp-2 text-[13px] leading-snug text-stone-600">{i.description}</p>}
+                        </div>
+                        <div className="flex items-center gap-3 sm:flex-none">
+                          <span className="mr-auto text-base font-semibold tabular-nums text-ink sm:mr-2 sm:w-24 sm:text-right">
+                            {formatMoney(i.basePrice, staff.currencyCode)}
+                          </span>
+                          {i.isActive && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              loading={busy === i.id}
+                              onClick={() => toggle(i, { isAvailable: !i.isAvailable })}
+                              aria-label={`${i.isAvailable ? "Mark sold out" : "Back in stock"}: ${i.name}`}
+                              className="min-h-8! w-32 whitespace-nowrap"
+                            >
+                              {i.isAvailable ? "Mark sold out" : "Back in stock"}
+                            </Button>
+                          )}
+                          <span className="hidden h-6 w-px bg-sand sm:block" aria-hidden="true" />
+                          <button
+                            type="button"
+                            onClick={() => setEditingItem(i)}
+                            aria-label={`Edit ${i.name}`}
+                            className="min-h-8 rounded-lg px-3 font-semibold text-forest-800 hover:bg-brand-50 hover:underline"
+                          >
+                            Edit
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))
+            )}
+          </div>
+        </div>
       )}
 
       {editingCategory && (

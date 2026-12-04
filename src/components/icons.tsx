@@ -205,3 +205,10 @@ export const AlertTriangleIcon = icon(
     <path d="M12 9v4M12 17h.01" />
   </>,
 );
+export const PlusIcon = icon(<path d="M12 5v14M5 12h14" />);
+export const PencilIcon = icon(
+  <>
+    <path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" />
+    <path d="m15 5 4 4" />
+  </>,
+);
