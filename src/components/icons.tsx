@@ -4,7 +4,7 @@ import type { ReactNode, SVGProps } from "react";
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
 function icon(paths: ReactNode) {
-  return function Icon({ size = 20, strokeWidth = 1.75, ...props }: IconProps) {
+  return function Icon({ size = 20, strokeWidth = 1.75, style, ...props }: IconProps) {
     return (
       <svg
         width={size}
@@ -17,6 +17,7 @@ function icon(paths: ReactNode) {
         strokeLinejoin="round"
         aria-hidden="true"
         focusable="false"
+        style={{ flexShrink: 0, ...style }}
         {...props}
       >
         {paths}
@@ -145,5 +146,62 @@ export const LotusIcon = icon(
     <path d="M12 16c1.2-4.3 4.3-7.3 8-8.2.2 4.3-3 7.8-8 8.2z" />
     <path d="M12 16c-3.2-1.4-6.8-1.3-10 .6 3.1 2.3 6.8 2 10-.6z" />
     <path d="M12 16c3.2-1.4 6.8-1.3 10 .6-3.1 2.3-6.8 2-10-.6z" />
+  </>,
+);
+export const DiningTableIcon = icon(
+  <>
+    <rect x="6.5" y="8" width="11" height="2.5" rx="1" />
+    <path d="M9 10.5V18M15 10.5V18" />
+    <path d="M2.5 6v12M2.5 13.5H5V18" />
+    <path d="M21.5 6v12M21.5 13.5H19V18" />
+  </>,
+);
+export const ClocheIcon = icon(
+  <>
+    <path d="M4 17a8 8 0 0 1 16 0" />
+    <path d="M2.5 17h19M12 7V5.5M10.5 5.5h3" />
+  </>,
+);
+export const UserIcon = icon(
+  <>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" />
+  </>,
+);
+export const UtensilsIcon = icon(
+  <>
+    <path d="M4 3v6a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2V3M6 11v10" />
+    <path d="M18 21V3c-2 1.5-3 4-3 7v3h3" />
+  </>,
+);
+export const FileTextIcon = icon(
+  <>
+    <path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z" />
+    <path d="M14 3v5h5M9 13h6M9 17h6" />
+  </>,
+);
+export const CheckCircleIcon = icon(
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m8.5 12 2.5 2.5 4.5-5" />
+  </>,
+);
+export const SendIcon = icon(<path d="M21 3 3 10.5l7 2.5 2.5 7z M21 3l-11 10" />);
+export const VolumeIcon = icon(
+  <>
+    <path d="M11 5 6 9H3v6h3l5 4z" />
+    <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+  </>,
+);
+export const VolumeOffIcon = icon(
+  <>
+    <path d="M11 5 6 9H3v6h3l5 4z" />
+    <path d="m16 9 5 6M21 9l-5 6" />
+  </>,
+);
+export const AlertTriangleIcon = icon(
+  <>
+    <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+    <path d="M12 9v4M12 17h.01" />
   </>,
 );

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { createContext, use, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { usePolling } from "@/lib/use-polling";
 import {
@@ -42,6 +42,20 @@ function navLinks(staff: StaffInfo): NavLink[] {
 
 const isCurrent = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
+const PageHeaderContext = createContext<(content: ReactNode) => void>(() => {});
+
+/**
+ * Let a page put its own heading (and live counters) in the top bar instead of the breadcrumb,
+ * as the Floor screen does. Cleared automatically when the page unmounts.
+ */
+export function usePageHeader(content: ReactNode) {
+  const setHeader = use(PageHeaderContext);
+  useEffect(() => {
+    setHeader(content);
+  }, [setHeader, content]);
+  useEffect(() => () => setHeader(null), [setHeader]);
+}
+
 /**
  * Staff app frame: a forest-green sidebar on desktop (a slide-in drawer below `lg`) and a
  * slim top bar with breadcrumb, the hotel's date, service-request bell and profile menu.
@@ -52,75 +66,82 @@ export function StaffShell({ children }: { children: ReactNode }) {
   const links = navLinks(staff);
   const current = links.find((l) => isCurrent(pathname, l.href));
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [pageHeader, setPageHeader] = useState<ReactNode>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
 
   return (
-    <div className="flex flex-1 bg-cream">
-      <a
-        href="#main"
-        className="sr-only z-[60] rounded-lg bg-forest-800 px-4 py-2 font-medium text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-3"
-      >
-        Skip to content
-      </a>
-
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[216px] flex-col bg-forest-900 lg:flex">
-        <SidebarContent links={links} pathname={pathname} />
-      </aside>
-
-      {drawerOpen && (
-        <MobileDrawer
-          onClose={() => {
-            setDrawerOpen(false);
-            menuButton.current?.focus();
-          }}
+    <PageHeaderContext value={setPageHeader}>
+      <div className="flex flex-1 bg-cream">
+        <a
+          href="#main"
+          className="sr-only z-[60] rounded-lg bg-forest-800 px-4 py-2 font-medium text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-3"
         >
-          <SidebarContent links={links} pathname={pathname} onNavigate={() => setDrawerOpen(false)} />
-        </MobileDrawer>
-      )}
+          Skip to content
+        </a>
 
-      <div className="flex min-w-0 flex-1 flex-col lg:pl-[216px]">
-        <header className="sticky top-0 z-20 flex h-16 items-center gap-2 border-b border-sand bg-cream/95 px-3 backdrop-blur sm:px-6 lg:h-20 lg:px-9">
-          <button
-            ref={menuButton}
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            aria-label="Open navigation"
-            aria-expanded={drawerOpen}
-            className="-ml-1 rounded-lg p-2 text-forest-900 hover:bg-cream-dark lg:hidden"
+        <aside className="fixed inset-y-0 left-0 z-30 hidden w-[216px] flex-col bg-forest-900 lg:flex">
+          <SidebarContent links={links} pathname={pathname} />
+        </aside>
+
+        {drawerOpen && (
+          <MobileDrawer
+            onClose={() => {
+              setDrawerOpen(false);
+              menuButton.current?.focus();
+            }}
           >
-            <MenuIcon size={22} />
-          </button>
-          <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
-            <ol className="flex items-center gap-3 text-forest-900">
-              <li>
-                <Link href="/dashboard" aria-label="Home" className="flex rounded-lg p-1.5 hover:bg-cream-dark">
-                  <HomeIcon size={22} />
-                </Link>
-              </li>
-              {current && (
-                <>
-                  <li aria-hidden="true" className="text-stone-500">
-                    <ChevronRightIcon size={16} />
-                  </li>
-                  <li className="truncate">
-                    <span aria-current="page" className="font-display text-lg font-semibold lg:text-xl">
-                      {current.label}
-                    </span>
-                  </li>
-                </>
-              )}
-            </ol>
-          </nav>
-          <HotelDate timezone={staff.timezone} />
-          {staff.capabilities.floor && <RequestBell />}
-          <ProfileMenu staff={staff} />
-        </header>
+            <SidebarContent links={links} pathname={pathname} onNavigate={() => setDrawerOpen(false)} />
+          </MobileDrawer>
+        )}
 
-        <main id="main" tabIndex={-1} className="w-full max-w-[1440px] flex-1 px-4 py-6 outline-none sm:px-6 lg:px-9 lg:py-9">
-          {children}
-        </main>
+        <div className="flex min-w-0 flex-1 flex-col lg:pl-[216px]">
+          <header className="sticky top-0 z-20 flex h-16 items-center gap-2 border-b border-sand bg-cream/95 px-3 backdrop-blur sm:px-6 lg:h-20 lg:px-9">
+            <button
+              ref={menuButton}
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Open navigation"
+              aria-expanded={drawerOpen}
+              className="-ml-1 rounded-lg p-2 text-forest-900 hover:bg-cream-dark lg:hidden"
+            >
+              <MenuIcon size={22} />
+            </button>
+            {pageHeader ? (
+              <div className="min-w-0 flex-1">{pageHeader}</div>
+            ) : (
+              <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
+                <ol className="flex items-center gap-3 text-forest-900">
+                  <li>
+                    <Link href="/dashboard" aria-label="Home" className="flex rounded-lg p-1.5 hover:bg-cream-dark">
+                      <HomeIcon size={22} />
+                    </Link>
+                  </li>
+                  {current && (
+                    <>
+                      <li aria-hidden="true" className="text-stone-500">
+                        <ChevronRightIcon size={16} />
+                      </li>
+                      <li className="truncate">
+                        <span aria-current="page" className="font-display text-lg font-semibold lg:text-xl">
+                          {current.label}
+                        </span>
+                      </li>
+                    </>
+                  )}
+                </ol>
+              </nav>
+            )}
+            <HotelDate timezone={staff.timezone} />
+            {staff.capabilities.floor && <RequestBell />}
+            <ProfileMenu staff={staff} />
+          </header>
+
+          <main id="main" tabIndex={-1} className="w-full max-w-[1440px] flex-1 px-4 py-6 outline-none sm:px-6 lg:px-9 lg:py-9">
+            {children}
+          </main>
+        </div>
       </div>
-    </div>
+    </PageHeaderContext>
   );
 }
 
