@@ -6,6 +6,7 @@ import { api, ApiError } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import { usePolling } from "@/lib/use-polling";
 import { CartSheet } from "./cart-sheet";
+import { HelpView, type GuestRequest } from "./help-view";
 import { ItemSheet } from "./item-sheet";
 import { OrdersView } from "./orders-view";
 import type { Category, GuestItem, GuestOrder, SessionInfo } from "./types";
@@ -73,13 +74,17 @@ function GuestMain({
   categories: Category[];
   currency: string;
 }) {
-  const [tab, setTab] = useState<"menu" | "orders">("menu");
+  const [tab, setTab] = useState<"menu" | "orders" | "help">("menu");
   const [selected, setSelected] = useState<GuestItem | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [justPlaced, setJustPlaced] = useState<number | null>(null);
   const cart = useCart(token);
   const orders = usePolling((signal) => api<{ orders: GuestOrder[] }>("/api/guest/orders", { signal }).then((r) => r.orders), 5000);
+  const requests = usePolling(
+    (signal) => api<{ requests: GuestRequest[] }>("/api/guest/service-requests", { signal }).then((r) => r.requests),
+    tab === "help" ? 5000 : 15000,
+  );
 
   useEffect(() => {
     if (!toast) return;
@@ -113,7 +118,7 @@ function GuestMain({
             ))}
           </nav>
         )}
-        {tab === "orders" && <div className="h-3" />}
+        {tab !== "menu" && <div className="h-3" />}
       </header>
 
       <main className="px-4 py-5">
@@ -135,8 +140,10 @@ function GuestMain({
               </section>
             ))}
           </div>
-        ) : (
+        ) : tab === "orders" ? (
           <OrdersView orders={orders.data} error={orders.error} timezone={session.hotel.timezone} justPlaced={justPlaced} />
+        ) : (
+          <HelpView requests={requests.data} orders={orders.data} timezone={session.hotel.timezone} onChanged={() => void requests.refresh()} />
         )}
       </main>
 
@@ -154,7 +161,7 @@ function GuestMain({
               <span className="tabular-nums">{formatMoney(cart.previewTotal, currency)}</span>
             </button>
           )}
-          <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="Sections">
+          <div className="grid grid-cols-3 gap-2" role="tablist" aria-label="Sections">
             <TabButton active={tab === "menu"} onClick={() => setTab("menu")}>
               Menu
             </TabButton>
@@ -165,6 +172,9 @@ function GuestMain({
                   {activeOrders}
                 </Badge>
               )}
+            </TabButton>
+            <TabButton active={tab === "help"} onClick={() => setTab("help")}>
+              Help
             </TabButton>
           </div>
         </div>

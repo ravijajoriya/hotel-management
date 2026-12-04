@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Badge, Button, EmptyState, Field, ITEM_STATUS_TONE, Modal, Textarea } from "@/components/ui";
+import { useEffect, useMemo, useState } from "react";
+import { ReasonModal } from "@/components/reason-modal";
+import { Alert, Badge, Button, EmptyState, ITEM_STATUS_TONE } from "@/components/ui";
 import { useStaff } from "@/components/staff-context";
 import { api, ApiError } from "@/lib/api";
 import { ageLabel, formatTime, ITEM_STATUS_LABEL } from "@/lib/format";
+import { useArrivalSound } from "@/lib/use-arrival-sound";
 import { usePolling } from "@/lib/use-polling";
 
 type Item = {
@@ -57,7 +59,7 @@ export default function KitchenPage() {
   const [rejecting, setRejecting] = useState<Item | null>(null);
   const [noting, setNoting] = useState<Item | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const sound = useNewTicketSound(data?.tickets);
+  const sound = useArrivalSound(data?.tickets.map((t) => t.id));
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
@@ -266,83 +268,4 @@ export default function KitchenPage() {
       )}
     </div>
   );
-}
-
-function ReasonModal({
-  title,
-  description,
-  label,
-  confirmLabel,
-  initial = "",
-  required,
-  onClose,
-  onConfirm,
-}: {
-  title: string;
-  description: string;
-  label: string;
-  confirmLabel: string;
-  initial?: string;
-  required?: boolean;
-  onClose: () => void;
-  onConfirm: (value: string) => void;
-}) {
-  const [value, setValue] = useState(initial);
-  return (
-    <Modal title={title} onClose={onClose}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          onConfirm(value.trim());
-        }}
-        className="space-y-4"
-      >
-        <p className="text-sm text-stone-600">{description}</p>
-        <Field label={label}>
-          <Textarea rows={3} maxLength={300} required={required} value={value} onChange={(e) => setValue(e.target.value)} autoFocus />
-        </Field>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={required && !value.trim()}>
-            {confirmLabel}
-          </Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-/** Beep when a ticket we haven't seen before arrives. Needs a tap to enable (browser audio policy). */
-function useNewTicketSound(tickets: Ticket[] | undefined) {
-  const [enabled, setEnabled] = useState(false);
-  const ctx = useRef<AudioContext | null>(null);
-  const seen = useRef<Set<string> | null>(null);
-
-  useEffect(() => {
-    if (!tickets) return;
-    const ids = new Set(tickets.map((t) => t.id));
-    const fresh = seen.current ? [...ids].some((id) => !seen.current!.has(id)) : false;
-    seen.current = ids;
-    if (fresh && enabled && ctx.current) {
-      const osc = ctx.current.createOscillator();
-      const gain = ctx.current.createGain();
-      osc.frequency.value = 880;
-      gain.gain.setValueAtTime(0.2, ctx.current.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.current.currentTime + 0.6);
-      osc.connect(gain).connect(ctx.current.destination);
-      osc.start();
-      osc.stop(ctx.current.currentTime + 0.6);
-    }
-  }, [tickets, enabled]);
-
-  return {
-    enabled,
-    toggle: () => {
-      ctx.current ??= new AudioContext();
-      void ctx.current.resume();
-      setEnabled((e) => !e);
-    },
-  };
 }

@@ -79,7 +79,7 @@ export function OrdersView({
           </Card>
         ))
       )}
-      <p className="text-center text-sm text-stone-500">To change or cancel an item, please ask a waiter.</p>
+      <p className="text-center text-sm text-stone-500">To change or cancel an item, use the Help tab or ask a waiter.</p>
     </div>
   );
 }
